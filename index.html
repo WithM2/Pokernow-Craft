@@ -59,7 +59,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1
 .legend{display:flex;gap:16px;font-size:14px;color:var(--mut);margin-top:10px;flex-wrap:wrap}.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
 .tiles{display:grid;gap:12px;align-content:start}.tile{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card)}.tile b{display:block;font-size:clamp(22px,2.6vw,30px);line-height:1.1;white-space:nowrap}.tile span{font-size:13px;color:var(--mut)}
 @media(max-width:900px){.tiles{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
-#board tbody tr{cursor:pointer}#board tbody tr[aria-selected=true]{background:color-mix(in srgb,var(--s1) 10%,transparent)}
+#board tbody tr{cursor:pointer}.sort{min-height:36px;padding:0 4px;border:0;background:none;font:inherit;font-size:13px;font-weight:500;color:var(--mut);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.sort:hover,.sort[aria-sort]{color:var(--ink)}.sort::after{content:"↕";font-size:11px;opacity:.45}.sort[aria-sort=ascending]::after{content:"▲";opacity:1}.sort[aria-sort=descending]::after{content:"▼";opacity:1}#board tbody tr[aria-selected=true]{background:color-mix(in srgb,var(--s1) 10%,transparent)}
 .note{font-size:14px;color:var(--mut);max-width:70ch}
 </style>
 <section class="band"><div class="wrap grid">
@@ -72,7 +72,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1
 </div></section>
 <section class="band" style="padding-top:0"><div class="wrap card">
   <h2>순위표</h2>
-  <div class="scroll"><table id="board"><thead><tr><th>플레이어</th><th>핸드</th><th>손익</th><th>All-in EV</th><th>운 (손익−EV)</th><th>BB/100</th><th>EV BB/100</th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table id="board"><thead><tr><th><button class="sort" data-k="name">플레이어</button></th><th><button class="sort" data-k="hands">핸드</button></th><th><button class="sort" data-k="net">손익</button></th><th><button class="sort" data-k="ev">All-in EV</button></th><th><button class="sort" data-k="luck">운 (손익−EV)</button></th><th><button class="sort" data-k="bb100">BB/100</button></th><th><button class="sort" data-k="evbb100">EV BB/100</button></th></tr></thead><tbody></tbody></table></div>
 </div></section>
 </main>
 
@@ -83,11 +83,12 @@ table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1
 .ids{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-start}.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 4px 2px 10px;font-size:14px;white-space:nowrap}.chip code{color:var(--mut);font-size:12px}.chip button{min-height:30px;padding:0 10px;font-size:13px;border-radius:999px}
 #ptable td{white-space:normal;vertical-align:middle}#ptable td:nth-child(3){text-align:left}#ptable input[type=text]{width:100%;max-width:220px}
 .sugg{display:flex;flex-wrap:wrap;gap:8px}.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.mhead{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:10px}.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--felt);color:var(--felt-ink);text-decoration:none;font-weight:500;white-space:nowrap}
 .msg{min-height:1.5em;font-size:14px}.msg.err{color:var(--neg)}
 .login{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}.login label{display:grid;gap:4px;font-size:14px;color:var(--mut)}.login input{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:16px;width:min(280px,100%)}
 </style>
 <section class="band"><div class="wrap adm">
-  <div class="card warn" id="modeCard"><h2 id="modeTitle">관리자 화면</h2><p class="note" style="margin:0" id="modeText"></p><div class="acts" id="authBar" hidden><span class="mut" id="whoami"></span><button id="logoutBtn">로그아웃</button></div></div>
+  <div class="card warn" id="modeCard"><div class="mhead"><h2 id="modeTitle" style="margin:0">관리자 화면</h2><a class="btn" id="toPublic" href="/">공개 페이지로 →</a></div><p class="note" style="margin:0" id="modeText"></p><div class="acts" id="authBar" hidden><span class="mut" id="whoami"></span><button id="logoutBtn">로그아웃</button></div></div>
   <form class="card" id="loginCard" hidden><h2>관리자 로그인</h2>
     <div class="login"><label>이메일<input type="email" id="lEmail" autocomplete="username" required></label><label>비밀번호<input type="password" id="lPw" autocomplete="current-password" required></label><button class="pri" type="submit">로그인</button></div>
     <p class="msg" id="lMsg" role="status"></p></form>
@@ -114,6 +115,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1
 {
 const KEY = 'pnstats-v1';
 let S = { games: {}, idMap: {}, people: {} };
+let sortK = 'net', sortDir = 'desc';
 let unit = 'bb', per = { r: 'all', from: null, to: null }, selPerson = null, chart = null, armedDel = null;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -235,7 +237,8 @@ function compute() {
     }
   }
   const list = Object.values(P).map((o) => Object.assign(o, { name: personName(o.p, nc), bb100: o.netBB / o.hands * 100, evbb100: o.evBB / o.hands * 100 }));
-  list.sort((a, b) => b.netBB - a.netBB);
+  const key = (o) => sortK === 'name' ? o.name : sortK === 'hands' ? o.hands : sortK === 'bb100' ? o.bb100 : sortK === 'evbb100' ? o.evbb100 : sortK === 'luck' ? o.netBB - o.evBB : o[sortK + 'BB'];
+  list.sort((a, b) => { const x = key(a), y = key(b); const c = typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y; return sortDir === 'asc' ? c : -c; });
   return { list, hands, games };
 }
 const val = (o, k) => unit === 'bb' ? o[k + 'BB'] : o[k];
@@ -262,6 +265,7 @@ function renderPublic() {
   $('playerSel').innerHTML = list.map((o) => `<option value="${esc(o.p)}">${esc(o.name)}</option>`).join('');
   if (selPerson) $('playerSel').value = selPerson;
   $('board').tBodies[0].innerHTML = list.map((o) => `<tr data-p="${esc(o.p)}" aria-selected="${o.p === selPerson}"><td>${esc(o.name)}</td><td>${o.hands.toLocaleString('ko-KR')}</td><td class="${cls(val(o, 'net'))}">${num(val(o, 'net'))}</td><td class="${cls(val(o, 'ev'))}">${num(val(o, 'ev'))}</td><td class="${cls(val(o, 'net') - val(o, 'ev'))}">${num(val(o, 'net') - val(o, 'ev'))}</td><td class="${cls(o.bb100)}">${num(o.bb100, 1)}</td><td class="${cls(o.evbb100)}">${num(o.evbb100, 1)}</td></tr>`).join('') || '<tr><td colspan="7" class="mut">관리자 화면에서 핸드 기록을 올리면 여기에 순위가 나와요.</td></tr>';
+  document.querySelectorAll('#board .sort').forEach((b) => { if (b.dataset.k === sortK) b.setAttribute('aria-sort', sortDir === 'asc' ? 'ascending' : 'descending'); else b.removeAttribute('aria-sort'); });
   const o = list.find((x) => x.p === selPerson);
   $('chartTitle').textContent = o ? o.name + ' 누적 손익' : '플레이어 그래프';
   const luck = o ? val(o, 'net') - val(o, 'ev') : 0;
@@ -295,7 +299,7 @@ function drawChart(o) {
       { label: 'All-in EV', data: dataE, order: 1, borderColor: c2, backgroundColor: c2, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0 } ] },
     options: { animation: false, maintainAspectRatio: false, parsing: false, normalized: true, layout: { padding: { right: 72 } },
       interaction: { mode: 'index', intersect: false },
-      plugins: { legend: { display: false }, tooltip: { callbacks: { title: (it) => it[0].parsed.x + '번째 핸드', label: (it) => ` ${it.dataset.label}: ${num(it.parsed.y)}${u()}` } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { title: (it) => it[0].parsed.x + '번째 핸드', label: (it) => ` ${it.dataset.label}: ${num(it.parsed.y)}${unit === 'bb' ? ' BB' : ''}` } } },
       scales: { x: { type: 'linear', min: 0, title: { display: true, text: '핸드 수', color: ink }, ticks: { color: ink, maxTicksLimit: 8 }, grid: { display: false }, border: { color: line } },
         y: { title: { display: true, text: unit === 'bb' ? '누적 BB' : '누적 CHIP', color: ink }, ticks: { color: ink, maxTicksLimit: 7 }, grid: { color: (c) => c.tick && c.tick.value === 0 ? ink : line, lineWidth: (c) => c.tick && c.tick.value === 0 ? 1.5 : 1 }, border: { display: false } } } },
     plugins: [endLabels] };
@@ -372,7 +376,7 @@ async function refreshAuth() {
   const { data } = await sb.auth.getSession(); session = data.session; isAdminUser = false;
   if (session) { const r = await sb.from('admins').select('user_id').eq('user_id', session.user.id); isAdminUser = !!(r.data && r.data.length); }
 }
-function route() { const a = isAdminRoute(); if (a) renderMode(); $('adm').hidden = !a; $('pub').hidden = a; $('filters').style.visibility = a ? 'hidden' : ''; $('rangeBox').style.display = a ? 'none' : ''; renderAll(); }
+function route() { const a = isAdminRoute(); $('toPublic').href = location.hash === '#admin' ? '#' : '/'; if (a) renderMode(); $('adm').hidden = !a; $('pub').hidden = a; $('filters').style.visibility = a ? 'hidden' : ''; $('rangeBox').style.display = a ? 'none' : ''; renderAll(); }
 
 $('period').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-r]'); if (!b) return;
@@ -385,6 +389,12 @@ $('dApply').addEventListener('click', () => { per.from = $('dFrom').value || nul
 $('uBB').addEventListener('click', () => { unit = 'bb'; $('uBB').setAttribute('aria-pressed', 'true'); $('uChip').setAttribute('aria-pressed', 'false'); renderPublic(); });
 $('uChip').addEventListener('click', () => { unit = 'chip'; $('uChip').setAttribute('aria-pressed', 'true'); $('uBB').setAttribute('aria-pressed', 'false'); renderPublic(); });
 $('playerSel').addEventListener('change', (e) => { selPerson = e.target.value; renderPublic(); });
+$('board').tHead.addEventListener('click', (e) => {
+  const b = e.target.closest('button.sort'); if (!b) return;
+  const k = b.dataset.k;
+  if (sortK === k) sortDir = sortDir === 'asc' ? 'desc' : 'asc'; else { sortK = k; sortDir = k === 'name' ? 'asc' : 'desc'; }
+  renderPublic();
+});
 $('board').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-p]'); if (tr) { selPerson = tr.dataset.p; renderPublic(); $('chart').scrollIntoView({ behavior: 'smooth', block: 'center' }); } });
 $('file').addEventListener('change', (e) => { handleFiles([...e.target.files]); e.target.value = ''; });
 const drop = $('drop');
