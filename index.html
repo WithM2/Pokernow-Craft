@@ -14,7 +14,7 @@
    LAYOUT: 상단 밴드(제목·필터) → 그래프 카드 → 순위표, #admin은 같은 틀의 관리 화면 */
 :root{color-scheme:light dark;--bg:light-dark(#eef1ee,#0e1311);--card:light-dark(#ffffff,#171e1b);--ink:light-dark(#18201c,#e9eeeb);--mut:light-dark(#5b6661,#9aa7a1);--line:light-dark(#dfe5e1,#2a3430);--felt:light-dark(#0e4a34,#0b2e22);--felt-ink:#f3f7f4;--red:light-dark(#c8102e,#ff5d6e);--pos:light-dark(#137a3c,#4cc77a);--neg:light-dark(#c62828,#ff6b6b);--s1:light-dark(#008a17,#0aac23);--s2:light-dark(#f47230,#e76624)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
 .band{padding:clamp(20px,3vw,40px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
 h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0;text-wrap:balance}h2{font-size:20px;margin:0 0 12px}
@@ -107,7 +107,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="parser.js"></script>
 <script>
@@ -119,7 +119,9 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 const CFG = window.PNC_CONFIG || {};
-const sb = (CFG.url && CFG.key && window.supabase) ? window.supabase.createClient(CFG.url, CFG.key) : null;
+const cfgSet = !!(CFG.url && CFG.key);
+const sb = (cfgSet && window.supabase) ? window.supabase.createClient(CFG.url, CFG.key) : null;
+const libFail = cfgSet && !sb;
 let session = null, isAdminUser = false, busy = false;
 const chk = (res) => { if (res && res.error) throw new Error(res.error.message); return res; };
 async function fetchAll(table, cols, orders) {
@@ -417,6 +419,13 @@ new MutationObserver(() => renderPublic()).observe(document.documentElement, { a
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => renderPublic()); } catch (e) {}
 
 (async () => {
+  if (libFail) {
+    $('summary').textContent = 'DB 연결 도구를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.';
+    $('adm').hidden = !isAdminRoute(); $('pub').hidden = isAdminRoute();
+    $('modeTitle').textContent = '연결 오류'; $('modeText').textContent = 'Supabase 연결 도구를 불러오지 못해서 관리자 기능을 쓸 수 없어요. 새로고침해도 계속되면 알려주세요.';
+    $('loginCard').hidden = true; $('admTools').hidden = true; $('authBar').hidden = true;
+    return;
+  }
   if (sb) {
     try { await Promise.all([loadRemote(), refreshAuth()]); }
     catch (e) { route(); $('summary').textContent = '데이터를 불러오지 못했어요: ' + e.message; return; }
