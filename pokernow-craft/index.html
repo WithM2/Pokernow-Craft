@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pokernow Craft</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* VOICE: 친구들끼리 보는 홈게임 성적표 — 차분하고 정확하게
+   IDEA: 포커 테이블 펠트 위에 놓인 점수 기록지
+   PICTURE: 선택한 플레이어의 Win/Loss·All-in EV 누적 그래프
+   COLOUR and TYPE: 펠트 그린 밴드, 흰 기록지, 칩 레드 포인트 / IBM Plex Sans KR
+   LAYOUT: 상단 밴드(제목·필터) → 그래프 카드 → 순위표, #admin은 같은 틀의 관리 화면 */
+:root{color-scheme:light dark;--bg:light-dark(#eef1ee,#0e1311);--card:light-dark(#ffffff,#171e1b);--ink:light-dark(#18201c,#e9eeeb);--mut:light-dark(#5b6661,#9aa7a1);--line:light-dark(#dfe5e1,#2a3430);--felt:light-dark(#0e4a34,#0b2e22);--felt-ink:#f3f7f4;--red:light-dark(#c8102e,#ff5d6e);--pos:light-dark(#137a3c,#4cc77a);--neg:light-dark(#c62828,#ff6b6b);--s1:light-dark(#008a17,#0aac23);--s2:light-dark(#f47230,#e76624)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0;text-wrap:balance}h2{font-size:20px;margin:0 0 12px}
+.mut{color:var(--mut)}.pos{color:var(--pos)}.neg{color:var(--neg)}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button.pri{background:var(--felt);color:var(--felt-ink);border-color:transparent}button:disabled{opacity:.45;cursor:default}
+select,input[type=text]{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+:focus-visible{outline:3px solid var(--s1);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(16px,2.5vw,28px)}
+table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{font-size:13px;font-weight:500;color:var(--mut)}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--felt);color:var(--felt-ink)}.top .mut{color:#b9d3c5}
+.top .row{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.top select{background:#ffffff14;border-color:#ffffff40;color:var(--felt-ink)}.top select option{color:#18201c}
+.seg{display:inline-flex;border:1px solid #ffffff40;border-radius:10px;overflow:hidden}.seg button{border:0;border-radius:0;background:transparent;color:var(--felt-ink)}.seg button[aria-pressed=true]{background:var(--felt-ink);color:var(--felt)}
+.range{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px;justify-content:flex-end}.range label{display:flex;gap:8px;align-items:center;font-size:14px}.range input{min-height:44px;padding:0 10px;border-radius:10px;border:1px solid #ffffff40;background:#ffffff14;color:var(--felt-ink);color-scheme:dark;font-size:16px}.range button{background:var(--felt-ink);color:var(--felt);border:0}
+.seg button{white-space:nowrap}#period{flex-wrap:wrap;max-width:100%}
+.pip{display:inline-block;width:10px;height:14px;border-radius:2px;background:var(--red);margin-right:8px;vertical-align:-1px}
+</style>
+<header class="top band"><div class="wrap row">
+  <div><h1><span class="pip"></span>Pokernow Craft</h1><p class="mut" id="summary" style="margin:8px 0 0">불러오는 중…</p></div>
+  <div class="filters" id="filters">
+    <div class="seg" role="group" aria-label="기간" id="period"><button data-r="all" aria-pressed="true">전체</button><button data-r="3" aria-pressed="false">최근 3일</button><button data-r="7" aria-pressed="false">일주일</button><button data-r="30" aria-pressed="false">한 달</button><button data-r="range" aria-pressed="false" aria-controls="rangeBox"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:6px"><rect x="1.5" y="2.5" width="13" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M1.5 6.5h13M5 1v3M11 1v3" stroke="currentColor" stroke-width="1.5"/></svg>기간 선택</button></div>
+    <div class="seg" role="group" aria-label="단위"><button id="uBB" aria-pressed="true">BB</button><button id="uChip" aria-pressed="false">CHIP</button></div>
+  </div>
+</div>
+  <div class="wrap range" id="rangeBox" hidden><label>시작 <input type="date" id="dFrom"></label><span>~</span><label>끝 <input type="date" id="dTo"></label><button id="dApply">조회</button></div>
+</header>
+
+<main id="pub">
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:20px}@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.phead{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.fig{position:relative;height:clamp(300px,42vw,440px)}.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;gap:16px;font-size:14px;color:var(--mut);margin-top:10px;flex-wrap:wrap}.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.tiles{display:grid;gap:12px;align-content:start}.tile{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card)}.tile b{display:block;font-size:clamp(22px,2.6vw,30px);line-height:1.1;white-space:nowrap}.tile span{font-size:13px;color:var(--mut)}
+@media(max-width:900px){.tiles{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
+#board tbody tr{cursor:pointer}#board tbody tr[aria-selected=true]{background:color-mix(in srgb,var(--s1) 10%,transparent)}
+.note{font-size:14px;color:var(--mut);max-width:70ch}
+</style>
+<section class="band"><div class="wrap grid">
+  <div class="card">
+    <div class="phead"><h2 style="margin:0" id="chartTitle">플레이어 그래프</h2><select id="playerSel" aria-label="플레이어 선택"></select></div>
+    <div class="fig"><canvas id="chart" role="img" aria-label="누적 손익 그래프"></canvas></div>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Win/Loss</span><span><i style="background:var(--s2)"></i>All-in EV</span></div>
+  </div>
+  <div class="tiles" id="tiles"></div>
+</div></section>
+<section class="band" style="padding-top:0"><div class="wrap card">
+  <h2>순위표</h2>
+  <div class="scroll"><table id="board"><thead><tr><th>플레이어</th><th>핸드</th><th>손익</th><th>All-in EV</th><th>운 (손익−EV)</th><th>BB/100</th><th>EV BB/100</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+</main>
+
+<main id="adm" hidden>
+<style>
+.adm{display:grid;gap:20px}.warn{border-left:4px solid var(--red)}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:24px;text-align:center}.drop.on{border-color:var(--s1)}
+.ids{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-start}.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 4px 2px 10px;font-size:14px;white-space:nowrap}.chip code{color:var(--mut);font-size:12px}.chip button{min-height:30px;padding:0 10px;font-size:13px;border-radius:999px}
+#ptable td{white-space:normal;vertical-align:middle}#ptable td:nth-child(3){text-align:left}#ptable input[type=text]{width:100%;max-width:220px}
+.sugg{display:flex;flex-wrap:wrap;gap:8px}.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.msg{min-height:1.5em;font-size:14px}.msg.err{color:var(--neg)}
+.login{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}.login label{display:grid;gap:4px;font-size:14px;color:var(--mut)}.login input{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:16px;width:min(280px,100%)}
+</style>
+<section class="band"><div class="wrap adm">
+  <div class="card warn" id="modeCard"><h2 id="modeTitle">관리자 화면</h2><p class="note" style="margin:0" id="modeText"></p><div class="acts" id="authBar" hidden><span class="mut" id="whoami"></span><button id="logoutBtn">로그아웃</button></div></div>
+  <form class="card" id="loginCard" hidden><h2>관리자 로그인</h2>
+    <div class="login"><label>이메일<input type="email" id="lEmail" autocomplete="username" required></label><label>비밀번호<input type="password" id="lPw" autocomplete="current-password" required></label><button class="pri" type="submit">로그인</button></div>
+    <p class="msg" id="lMsg" role="status"></p></form>
+  <div class="adm" id="admTools" hidden>
+  <div class="card"><h2>핸드 기록 올리기</h2>
+    <label class="drop" id="drop"><input type="file" id="file" accept=".json,application/json" multiple hidden><b>PokerNow 핸드 기록 JSON</b>을 여기로 끌어오거나 눌러서 선택하세요<br><span class="mut" style="font-size:14px">같은 핸드는 자동으로 건너뛰어요. 여러 파일을 한 번에 올려도 돼요.</span></label>
+    <p class="msg" id="upMsg" role="status"></p></div>
+  <div class="card"><h2>합치기 후보</h2><p class="note" style="margin-top:0">이름이 비슷한데 PokerNow ID가 다른 경우예요. 같은 사람이 맞을 때만 합치세요.</p><div class="sugg" id="sugg"></div></div>
+  <div class="card"><h2>플레이어</h2>
+    <p class="note" style="margin-top:0">같은 PokerNow ID는 닉네임이 바뀌어도 자동으로 한 사람이에요. 여러 명을 체크하고 합치거나, ID 옆 '분리'로 떼어낼 수 있어요. 표시 이름을 비워두면 가장 많이 쓴 닉네임이 보여요.</p>
+    <div class="acts"><button class="pri" id="mergeBtn" disabled>선택한 플레이어 합치기</button><span class="msg" id="pMsg" role="status"></span></div>
+    <div class="scroll"><table id="ptable"><thead><tr><th></th><th style="text-align:left">표시 이름</th><th style="text-align:left">PokerNow ID (닉네임)</th><th>핸드</th></tr></thead><tbody></tbody></table></div></div>
+  <div class="card"><h2>게임</h2><div class="scroll"><table id="gtable"><thead><tr><th>날짜</th><th>블라인드</th><th>핸드</th><th>올인 EV 보정</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="acts"><button id="resetBtn">샘플 데이터로 되돌리기</button><span class="msg" id="gMsg" role="status"></span></div></div>
+  </div>
+</div></section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="parser.js"></script>
+<script>
+{
+const KEY = 'pnstats-v1';
+let S = { games: {}, idMap: {}, people: {} };
+let unit = 'bb', per = { r: 'all', from: null, to: null }, selPerson = null, chart = null, armedDel = null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const CFG = window.PNC_CONFIG || {};
+const sb = (CFG.url && CFG.key && window.supabase) ? window.supabase.createClient(CFG.url, CFG.key) : null;
+let session = null, isAdminUser = false, busy = false;
+const chk = (res) => { if (res && res.error) throw new Error(res.error.message); return res; };
+async function fetchAll(table, cols, orders) {
+  const out = [], step = 1000;
+  for (let i = 0; ; i += step) {
+    let q = sb.from(table).select(cols); for (const o of orders) q = q.order(o); q = q.range(i, i + step - 1);
+    const { data, error } = await q; if (error) throw new Error(error.message);
+    out.push(...data); if (data.length < step) break;
+  }
+  return out;
+}
+async function loadRemote() {
+  const [people, idmap, games, names, hands] = await Promise.all([
+    fetchAll('people', 'id,name', ['id']), fetchAll('id_map', 'pokernow_id,person_id', ['pokernow_id']),
+    fetchAll('games', 'id,started_at,ended_at,blinds', ['id']), fetchAll('names', 'game_id,pokernow_id,name,cnt', ['game_id', 'pokernow_id', 'name']),
+    fetchAll('hands', 'id,game_id,n,t,bb,sb,ai,r', ['id'])]);
+  const N = { games: {}, idMap: {}, people: {} };
+  people.forEach((p) => { N.people[p.id] = { name: p.name || '' }; });
+  idmap.forEach((m) => { N.idMap[m.pokernow_id] = m.person_id; });
+  games.forEach((g) => { N.games[g.id] = { gameId: g.id, startedAt: Number(g.started_at), endedAt: Number(g.ended_at), blinds: g.blinds || [], hands: [], names: {} }; });
+  names.forEach((x) => { const g = N.games[x.game_id]; if (g) (g.names[x.pokernow_id] = g.names[x.pokernow_id] || {})[x.name] = x.cnt; });
+  hands.forEach((h) => { const g = N.games[h.game_id]; if (g) g.hands.push({ id: h.id, n: h.n, t: Number(h.t), bb: h.bb, sb: h.sb, ai: h.ai, r: h.r }); });
+  Object.values(N.games).forEach((g) => g.hands.sort((a, b) => a.t - b.t));
+  S = N;
+}
+async function chunked(rows, fn, n = 500) { for (let i = 0; i < rows.length; i += n) chk(await fn(rows.slice(i, i + n))); }
+const splitTarget = (id) => S.idMap[id] === 'p:' + id ? 'p:' + id + '~' + Date.now().toString(36) : 'p:' + id;
+const Store = {
+  async addGame(g, file) {
+    if (!sb) { const n = addGame(g); save(); return n; }
+    const ex = S.games[g.gameId];
+    const have = new Set(ex ? ex.hands.map((h) => h.id) : []);
+    const nw = g.hands.filter((h) => !have.has(h.id));
+    chk(await sb.from('games').upsert({ id: g.gameId, started_at: Math.min(g.startedAt, ex ? ex.startedAt : Infinity), ended_at: Math.max(g.endedAt, ex ? ex.endedAt : -Infinity), blinds: [...new Set([...(ex ? ex.blinds : []), ...g.blinds])] }));
+    await chunked(nw.map((h) => ({ id: h.id, game_id: g.gameId, n: h.n, t: h.t, bb: h.bb, sb: h.sb, ai: h.ai, r: h.r })), (rows) => sb.from('hands').upsert(rows, { onConflict: 'id', ignoreDuplicates: true }));
+    const nm = [];
+    for (const id in g.names) for (const n in g.names[id]) nm.push({ game_id: g.gameId, pokernow_id: id, name: n, cnt: Math.max(g.names[id][n], (ex && ex.names[id] && ex.names[id][n]) || 0) });
+    await chunked(nm, (rows) => sb.from('names').upsert(rows));
+    const newIds = Object.keys(g.names).filter((id) => !S.idMap[id]);
+    if (newIds.length) {
+      chk(await sb.from('people').upsert(newIds.map((id) => ({ id: 'p:' + id, name: '' })), { onConflict: 'id', ignoreDuplicates: true }));
+      chk(await sb.from('id_map').upsert(newIds.map((id) => ({ pokernow_id: id, person_id: 'p:' + id })), { onConflict: 'pokernow_id', ignoreDuplicates: true }));
+    }
+    if (file) { const up = await sb.storage.from('raw').upload(g.gameId + '/' + Date.now() + '.json', file, { contentType: 'application/json' }); if (up.error) console.warn('원본 보관 실패', up.error.message); }
+    await loadRemote(); return nw.length;
+  },
+  async merge(target, others, name) {
+    if (!sb) { for (const p of others) { for (const id of idsOf(p)) S.idMap[id] = target; delete S.people[p]; } S.people[target] = { name }; save(); return; }
+    chk(await sb.from('people').update({ name }).eq('id', target));
+    chk(await sb.from('id_map').update({ person_id: target }).in('person_id', others));
+    chk(await sb.from('people').delete().in('id', others));
+    await loadRemote();
+  },
+  async split(id) {
+    const np = splitTarget(id);
+    if (!sb) { S.idMap[id] = np; S.people[np] = { name: '' }; save(); return; }
+    chk(await sb.from('people').upsert({ id: np, name: '' }, { onConflict: 'id', ignoreDuplicates: true }));
+    chk(await sb.from('id_map').update({ person_id: np }).eq('pokernow_id', id));
+    await loadRemote();
+  },
+  async rename(p, name) { if (sb) chk(await sb.from('people').update({ name }).eq('id', p)); S.people[p] = { name }; if (!sb) save(); },
+  async delGame(id) { if (!sb) { delete S.games[id]; save(); return; } chk(await sb.from('games').delete().eq('id', id)); await loadRemote(); },
+};
+async function act(msgEl, fn, okText) {
+  if (busy) return; busy = true; document.body.style.cursor = 'progress';
+  $(msgEl).classList.remove('err'); $(msgEl).textContent = '저장 중…';
+  try { await fn(); $(msgEl).textContent = okText || '저장했어요.'; }
+  catch (e) { $(msgEl).classList.add('err'); $(msgEl).textContent = '저장하지 못했어요: ' + e.message; }
+  finally { busy = false; document.body.style.cursor = ''; renderAll(); }
+}
+const fmtDate = (t) => { const d = new Date(t); return d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '.'; };
+
+function addGame(g) {
+  const ex = S.games[g.gameId];
+  let added = g.hands.length;
+  if (ex) {
+    const have = new Set(ex.hands.map((h) => h.id));
+    const nw = g.hands.filter((h) => !have.has(h.id)); added = nw.length;
+    ex.hands = ex.hands.concat(nw).sort((a, b) => a.t - b.t);
+    for (const id in g.names) { ex.names[id] = ex.names[id] || {}; for (const n in g.names[id]) ex.names[id][n] = Math.max(ex.names[id][n] || 0, g.names[id][n]); }
+    ex.startedAt = ex.hands[0].t; ex.endedAt = ex.hands[ex.hands.length - 1].t;
+  } else S.games[g.gameId] = g;
+  for (const id in g.names) if (!S.idMap[id]) { S.idMap[id] = 'p:' + id; S.people['p:' + id] = S.people['p:' + id] || { name: '' }; }
+  return added;
+}
+function nickCounts() { // id -> {name:count}
+  const out = {};
+  for (const g of Object.values(S.games)) for (const id in g.names) { out[id] = out[id] || {}; for (const n in g.names[id]) out[id][n] = (out[id][n] || 0) + g.names[id][n]; }
+  return out;
+}
+function idsOf(p) { return Object.keys(S.idMap).filter((id) => S.idMap[id] === p); }
+function personName(p, nc) {
+  if (S.people[p] && S.people[p].name) return S.people[p].name;
+  let best = '', bc = -1;
+  for (const id of idsOf(p)) for (const n in (nc[id] || {})) if (nc[id][n] > bc) { bc = nc[id][n]; best = n; }
+  return best || '(이름 없음)';
+}
+function compute() {
+  const nc = nickCounts();
+  const [lo, hi] = periodBounds();
+  const games = Object.values(S.games).filter((g) => g.endedAt >= lo && g.startedAt <= hi);
+  const hands = games.flatMap((g) => g.hands).filter((h) => h.t >= lo && h.t <= hi).sort((a, b) => a.t - b.t);
+  const P = {};
+  for (const h of hands) {
+    const per = {};
+    for (const r of h.r) { const p = S.idMap[r[0]] || 'p:' + r[0]; const e = r.length > 2 ? r[2] : r[1]; per[p] = per[p] || [0, 0]; per[p][0] += r[1]; per[p][1] += e; }
+    for (const p in per) {
+      const o = P[p] = P[p] || { p, hands: 0, net: 0, ev: 0, netBB: 0, evBB: 0, sNet: [0], sEv: [0] };
+      o.hands++; o.net += per[p][0]; o.ev += per[p][1]; o.netBB += per[p][0] / h.bb; o.evBB += per[p][1] / h.bb;
+      o.sNet.push(unit === 'bb' ? o.netBB : o.net); o.sEv.push(unit === 'bb' ? o.evBB : o.ev);
+    }
+  }
+  const list = Object.values(P).map((o) => Object.assign(o, { name: personName(o.p, nc), bb100: o.netBB / o.hands * 100, evbb100: o.evBB / o.hands * 100 }));
+  list.sort((a, b) => b.netBB - a.netBB);
+  return { list, hands, games };
+}
+const val = (o, k) => unit === 'bb' ? o[k + 'BB'] : o[k];
+const num = (v, d = 1) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toLocaleString('ko-KR', { maximumFractionDigits: d, minimumFractionDigits: unit === 'bb' ? d : 0 });
+const cls = (v) => v > 0.05 ? 'pos' : v < -0.05 ? 'neg' : '';
+const u = () => unit === 'bb' ? ' BB' : ' CHIP';
+
+const dayStart = (str) => { const [y, m, d] = str.split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
+const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function periodBounds() {
+  if (per.r === 'all') return [-Infinity, Infinity];
+  if (per.r === 'range') return [per.from ? dayStart(per.from) : -Infinity, per.to ? dayStart(per.to) + 86400000 - 1 : Infinity];
+  const n = new Date(); const start = new Date(n.getFullYear(), n.getMonth(), n.getDate() - (Number(per.r) - 1));
+  return [start.getTime(), Infinity];
+}
+function renderFilters() {
+  document.querySelectorAll('#period button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.r === per.r)));
+  $('rangeBox').hidden = per.r !== 'range';
+}
+function renderPublic() {
+  const { list, hands, games } = compute();
+  $('summary').textContent = hands.length ? `${games.length}게임 · ${hands.length.toLocaleString('ko-KR')}핸드 · ${fmtDate(hands[0].t)} ~ ${fmtDate(hands[hands.length - 1].t)}` : (Object.keys(S.games).length ? '이 기간에는 기록이 없어요.' : '아직 올라온 핸드 기록이 없어요.');
+  if (!list.find((o) => o.p === selPerson)) selPerson = list.length ? list[0].p : null;
+  $('playerSel').innerHTML = list.map((o) => `<option value="${esc(o.p)}">${esc(o.name)}</option>`).join('');
+  if (selPerson) $('playerSel').value = selPerson;
+  $('board').tBodies[0].innerHTML = list.map((o) => `<tr data-p="${esc(o.p)}" aria-selected="${o.p === selPerson}"><td>${esc(o.name)}</td><td>${o.hands.toLocaleString('ko-KR')}</td><td class="${cls(val(o, 'net'))}">${num(val(o, 'net'))}</td><td class="${cls(val(o, 'ev'))}">${num(val(o, 'ev'))}</td><td class="${cls(val(o, 'net') - val(o, 'ev'))}">${num(val(o, 'net') - val(o, 'ev'))}</td><td class="${cls(o.bb100)}">${num(o.bb100, 1)}</td><td class="${cls(o.evbb100)}">${num(o.evbb100, 1)}</td></tr>`).join('') || '<tr><td colspan="7" class="mut">관리자 화면에서 핸드 기록을 올리면 여기에 순위가 나와요.</td></tr>';
+  const o = list.find((x) => x.p === selPerson);
+  $('chartTitle').textContent = o ? o.name + ' 누적 손익' : '플레이어 그래프';
+  const luck = o ? val(o, 'net') - val(o, 'ev') : 0;
+  $('tiles').innerHTML = o ? [
+    ['손익', `<b class="${cls(val(o, 'net'))}">${num(val(o, 'net'))}${u()}</b>`],
+    ['All-in EV', `<b class="${cls(val(o, 'ev'))}">${num(val(o, 'ev'))}${u()}</b>`],
+    ['올인 운', `<b class="${cls(luck)}">${num(luck)}${u()}</b>`],
+    ['BB/100', `<b class="${cls(o.bb100)}">${num(o.bb100)}</b>`],
+    ['플레이한 핸드', `<b>${o.hands.toLocaleString('ko-KR')}</b>`],
+  ].map(([k, v]) => `<div class="tile"><span>${k}</span>${v}</div>`).join('') : '';
+  drawChart(o);
+}
+let probe = null;
+function cssv(n) { // resolve light-dark() etc. to a real colour
+  if (!probe) { probe = document.createElement('span'); probe.style.display = 'none'; document.body.appendChild(probe); }
+  probe.style.color = 'var(' + n + ')'; return getComputedStyle(probe).color;
+}
+function drawChart(o) {
+  if (typeof Chart === 'undefined') return;
+  const c1 = cssv('--s1'), c2 = cssv('--s2'), ink = cssv('--mut'), line = cssv('--line');
+  const data = o ? o.sNet.map((v, i) => ({ x: i, y: v })) : [], dataE = o ? o.sEv.map((v, i) => ({ x: i, y: v })) : [];
+  const endLabels = { id: 'end', afterDatasetsDraw(ch) {
+    const { ctx } = ch; ctx.save(); ctx.font = '500 13px "IBM Plex Sans KR", sans-serif'; ctx.fillStyle = cssv('--ink'); ctx.textBaseline = 'middle';
+    const pts = ch.data.datasets.map((d, i) => { const m = ch.getDatasetMeta(i).data; const p = m[m.length - 1]; return p ? { y: p.y, x: p.x, t: d.label.split(' ')[0] } : null; }).filter(Boolean);
+    if (pts.length === 2 && Math.abs(pts[0].y - pts[1].y) < 16) { const mid = (pts[0].y + pts[1].y) / 2, up = pts[0].y <= pts[1].y ? 0 : 1; pts[up].y = mid - 9; pts[1 - up].y = mid + 9; }
+    pts.forEach((p) => ctx.fillText(p.t, p.x + 8, p.y)); ctx.restore(); } };
+  const cfg = {
+    type: 'line',
+    data: { datasets: [
+      { label: 'Win/Loss', data, order: 2, borderColor: c1, backgroundColor: c1, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0 },
+      { label: 'All-in EV', data: dataE, order: 1, borderColor: c2, backgroundColor: c2, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0 } ] },
+    options: { animation: false, maintainAspectRatio: false, parsing: false, normalized: true, layout: { padding: { right: 72 } },
+      interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { title: (it) => it[0].parsed.x + '번째 핸드', label: (it) => ` ${it.dataset.label}: ${num(it.parsed.y)}${u()}` } } },
+      scales: { x: { type: 'linear', min: 0, title: { display: true, text: '핸드 수', color: ink }, ticks: { color: ink, maxTicksLimit: 8 }, grid: { display: false }, border: { color: line } },
+        y: { title: { display: true, text: unit === 'bb' ? '누적 BB' : '누적 CHIP', color: ink }, ticks: { color: ink, maxTicksLimit: 7 }, grid: { color: (c) => c.tick && c.tick.value === 0 ? ink : line, lineWidth: (c) => c.tick && c.tick.value === 0 ? 1.5 : 1 }, border: { display: false } } } },
+    plugins: [endLabels] };
+  if (chart) chart.destroy();
+  chart = new Chart($('chart'), cfg);
+}
+
+// ---------- admin ----------
+function suggestions(nc) {
+  const people = [...new Set(Object.values(S.idMap))];
+  const norm = (s) => s.replace(/[\s\d_\-.]/g, '').toLowerCase();
+  const out = [];
+  for (let i = 0; i < people.length; i++) for (let j = i + 1; j < people.length; j++) {
+    const a = norm(personName(people[i], nc)), b = norm(personName(people[j], nc));
+    if (a && b && (a === b || (a.length >= 2 && b.length >= 2 && (a.includes(b) || b.includes(a))))) out.push([people[i], people[j]]);
+  }
+  return out;
+}
+function handCounts() { const c = {}; for (const g of Object.values(S.games)) for (const h of g.hands) for (const r of h.r) c[r[0]] = (c[r[0]] || 0) + 1; return c; }
+function merge(ps, okText) {
+  const hc = handCounts();
+  const tot = (p) => idsOf(p).reduce((a, id) => a + (hc[id] || 0), 0);
+  const target = ps.slice().sort((a, b) => tot(b) - tot(a))[0];
+  const name = (S.people[target] && S.people[target].name) || ps.map((p) => S.people[p] && S.people[p].name).find(Boolean) || '';
+  return act('pMsg', () => Store.merge(target, ps.filter((p) => p !== target), name), okText);
+}
+function renderAdmin() {
+  const nc = nickCounts(), hc = handCounts();
+  const people = [...new Set(Object.values(S.idMap))];
+  const rows = people.map((p) => ({ p, ids: idsOf(p), name: personName(p, nc), hands: idsOf(p).reduce((a, id) => a + (hc[id] || 0), 0) })).sort((a, b) => b.hands - a.hands);
+  $('ptable').tBodies[0].innerHTML = rows.map((r) => `<tr><td><input type="checkbox" data-p="${esc(r.p)}" aria-label="${esc(r.name)} 선택" style="width:22px;height:22px"></td>
+    <td style="text-align:left"><input type="text" data-name="${esc(r.p)}" value="${esc((S.people[r.p] && S.people[r.p].name) || '')}" placeholder="${esc(r.name)}"></td>
+    <td><div class="ids">${r.ids.map((id) => `<span class="chip">${esc(Object.keys(nc[id] || {}).join(', ') || '?')} <code>${esc(id)}</code>${r.ids.length > 1 ? `<button data-split="${esc(id)}">분리</button>` : ''}</span>`).join('')}</div></td>
+    <td>${r.hands.toLocaleString('ko-KR')}</td></tr>`).join('');
+  const sg = suggestions(nc);
+  $('sugg').innerHTML = sg.length ? sg.map(([a, b]) => `<button data-sa="${esc(a)}" data-sb="${esc(b)}">${esc(personName(a, nc))} + ${esc(personName(b, nc))} 합치기</button>`).join('') : '<span class="mut">지금은 후보가 없어요.</span>';
+  const gs = Object.values(S.games).sort((a, b) => a.startedAt - b.startedAt);
+  $('gtable').tBodies[0].innerHTML = gs.map((g) => `<tr><td>${fmtDate(g.startedAt)}</td><td>${esc(g.blinds.join(', '))}</td><td>${g.hands.length}</td><td>${g.hands.filter((h) => h.ai).length}핸드</td><td><button data-del="${esc(g.gameId)}">${armedDel === g.gameId ? '정말 삭제할까요?' : '삭제'}</button></td></tr>`).join('') || '<tr><td colspan="5" class="mut">올라온 게임이 없어요.</td></tr>';
+  updMergeBtn();
+}
+function updMergeBtn() { const n = document.querySelectorAll('#ptable input[type=checkbox]:checked').length; $('mergeBtn').disabled = n < 2; $('mergeBtn').textContent = n >= 2 ? `선택한 ${n}명 합치기` : '선택한 플레이어 합치기'; }
+function renderAll() { renderFilters(); renderPublic(); if (!$('adm').hidden) renderAdmin(); }
+
+async function handleFiles(files) {
+  if (busy) return; busy = true;
+  const msgs = [];
+  for (const f of files) {
+    try {
+      $('upMsg').textContent = `${f.name} 분석 중… (올인 핸드 승률 계산)`;
+      await new Promise((r) => setTimeout(r, 30));
+      const g = PNParser.parseGame(JSON.parse(await f.text()));
+      $('upMsg').textContent = `${f.name} 저장 중…`;
+      const n = await Store.addGame(g, f);
+      msgs.push(`${f.name}: 새 핸드 ${n}개 추가${n < g.hands.length ? ` (중복 ${g.hands.length - n}개 건너뜀)` : ''}`);
+    } catch (e) { msgs.push(`${f.name}: 읽지 못했어요 — ${e.message}`); }
+  }
+  busy = false; $('upMsg').textContent = msgs.join(' · '); renderAll();
+}
+async function loadSample() { const r = await fetch('sample.json'); const g = await r.json(); S = { games: {}, idMap: {}, people: {} }; addGame(g); save(); }
+
+function isAdminRoute() { return location.hash === '#admin' || /\/admin\/?$/.test(location.pathname); }
+function renderMode() {
+  const local = !sb, ok = local || isAdminUser;
+  $('modeTitle').textContent = local ? '관리자 화면 (미리보기)' : '관리자 화면';
+  $('modeText').textContent = local ? '미리보기라서 바꾼 내용이 이 브라우저에만 저장돼요. 실제 사이트에서는 로그인한 관리자만 바꿀 수 있고, 모든 방문자에게 똑같이 보여요.'
+    : !session ? '데이터를 바꾸려면 관리자 계정으로 로그인하세요.'
+    : isAdminUser ? '여기서 바꾼 내용은 바로 저장되고, 모든 방문자에게 반영돼요.' : '이 계정은 관리자로 등록되어 있지 않아요. Supabase의 admins 표에 등록해야 해요.';
+  $('authBar').hidden = local || !session; $('whoami').textContent = session ? session.user.email + '로 로그인됨' : '';
+  $('loginCard').hidden = local || !!session; $('admTools').hidden = !ok;
+  $('resetBtn').hidden = !local;
+}
+async function refreshAuth() {
+  if (!sb) return;
+  const { data } = await sb.auth.getSession(); session = data.session; isAdminUser = false;
+  if (session) { const r = await sb.from('admins').select('user_id').eq('user_id', session.user.id); isAdminUser = !!(r.data && r.data.length); }
+}
+function route() { const a = isAdminRoute(); if (a) renderMode(); $('adm').hidden = !a; $('pub').hidden = a; $('filters').style.visibility = a ? 'hidden' : ''; $('rangeBox').style.display = a ? 'none' : ''; renderAll(); }
+
+$('period').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-r]'); if (!b) return;
+  per.r = b.dataset.r;
+  if (per.r === 'range' && !per.from) { const n = new Date(); $('dTo').value = ymd(n); $('dFrom').value = ymd(new Date(n.getFullYear(), n.getMonth() - 1, n.getDate())); per.from = $('dFrom').value; per.to = $('dTo').value; }
+  renderFilters(); renderPublic();
+  if (per.r === 'range') $('dFrom').focus();
+});
+$('dApply').addEventListener('click', () => { per.from = $('dFrom').value || null; per.to = $('dTo').value || null; if (per.from && per.to && per.from > per.to) { const t = per.from; per.from = per.to; per.to = t; $('dFrom').value = per.from; $('dTo').value = per.to; } renderPublic(); });
+$('uBB').addEventListener('click', () => { unit = 'bb'; $('uBB').setAttribute('aria-pressed', 'true'); $('uChip').setAttribute('aria-pressed', 'false'); renderPublic(); });
+$('uChip').addEventListener('click', () => { unit = 'chip'; $('uChip').setAttribute('aria-pressed', 'true'); $('uBB').setAttribute('aria-pressed', 'false'); renderPublic(); });
+$('playerSel').addEventListener('change', (e) => { selPerson = e.target.value; renderPublic(); });
+$('board').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-p]'); if (tr) { selPerson = tr.dataset.p; renderPublic(); $('chart').scrollIntoView({ behavior: 'smooth', block: 'center' }); } });
+$('file').addEventListener('change', (e) => { handleFiles([...e.target.files]); e.target.value = ''; });
+const drop = $('drop');
+['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('on'); }));
+['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('on'); }));
+drop.addEventListener('drop', (e) => handleFiles([...e.dataTransfer.files]));
+$('ptable').addEventListener('change', (e) => {
+  if (e.target.type === 'checkbox') updMergeBtn();
+  if (e.target.dataset.name) { const p = e.target.dataset.name, v = e.target.value.trim(); act('pMsg', () => Store.rename(p, v), '표시 이름을 저장했어요.'); }
+});
+$('ptable').addEventListener('click', (e) => {
+  const id = e.target.dataset.split; if (!id) return;
+  act('pMsg', () => Store.split(id), `${id}를 따로 분리했어요.`);
+});
+$('mergeBtn').addEventListener('click', () => { const ps = [...document.querySelectorAll('#ptable input[type=checkbox]:checked')].map((c) => c.dataset.p); merge(ps, `${ps.length}명을 한 사람으로 합쳤어요. ID 옆 '분리'로 되돌릴 수 있어요.`); });
+$('sugg').addEventListener('click', (e) => { const b = e.target.closest('button[data-sa]'); if (b) merge([b.dataset.sa, b.dataset.sb], '합쳤어요. 플레이어 표에서 분리할 수 있어요.'); });
+$('gtable').addEventListener('click', (e) => {
+  const id = e.target.dataset.del; if (!id) return;
+  if (armedDel !== id) { armedDel = id; renderAdmin(); return; }
+  armedDel = null; act('gMsg', () => Store.delGame(id), '게임을 삭제했어요.');
+});
+$('resetBtn').addEventListener('click', async () => { await loadSample(); renderAll(); $('gMsg').textContent = '샘플 데이터로 되돌렸어요.'; });
+$('loginCard').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('lMsg').classList.remove('err'); $('lMsg').textContent = '로그인 중…';
+  const { error } = await sb.auth.signInWithPassword({ email: $('lEmail').value.trim(), password: $('lPw').value });
+  if (error) { $('lMsg').classList.add('err'); $('lMsg').textContent = '로그인하지 못했어요. 이메일과 비밀번호를 확인해 주세요.'; return; }
+  $('lPw').value = ''; $('lMsg').textContent = ''; await refreshAuth(); route();
+});
+$('logoutBtn').addEventListener('click', async () => { await sb.auth.signOut(); await refreshAuth(); route(); });
+window.addEventListener('hashchange', route);
+new MutationObserver(() => renderPublic()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => renderPublic()); } catch (e) {}
+
+(async () => {
+  if (sb) {
+    try { await Promise.all([loadRemote(), refreshAuth()]); }
+    catch (e) { route(); $('summary').textContent = '데이터를 불러오지 못했어요: ' + e.message; return; }
+    route(); return;
+  }
+  let ok = false;
+  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); ok = Object.keys(S.games || {}).length > 0; } } catch (e) {}
+  if (!ok) { try { await loadSample(); } catch (e) { $('summary').textContent = '샘플 데이터를 불러오지 못했어요. 관리자 화면에서 파일을 올려주세요.'; } }
+  route();
+})();
+}
+</script>
+</body>
+</html>
