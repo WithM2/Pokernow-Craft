@@ -59,6 +59,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1
 .legend{display:flex;gap:16px;font-size:14px;color:var(--mut);margin-top:10px;flex-wrap:wrap}.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
 .tiles{display:grid;gap:12px;align-content:start}.tile{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card)}.tile b{display:block;font-size:clamp(22px,2.6vw,30px);line-height:1.1;white-space:nowrap}.tile span{font-size:13px;color:var(--mut)}
 @media(max-width:900px){.tiles{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
+.bhead{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}#q{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:16px;width:min(260px,100%)}
 #board tbody tr{cursor:pointer}.sort{min-height:36px;padding:0 4px;border:0;background:none;font:inherit;font-size:13px;font-weight:500;color:var(--mut);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.sort:hover,.sort[aria-sort]{color:var(--ink)}.sort::after{content:"↕";font-size:11px;opacity:.45}.sort[aria-sort=ascending]::after{content:"▲";opacity:1}.sort[aria-sort=descending]::after{content:"▼";opacity:1}#board tbody tr[aria-selected=true]{background:color-mix(in srgb,var(--s1) 10%,transparent)}
 .note{font-size:14px;color:var(--mut);max-width:70ch}
 </style>
@@ -71,7 +72,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1
   <div class="tiles" id="tiles"></div>
 </div></section>
 <section class="band" style="padding-top:0"><div class="wrap card">
-  <h2>순위표</h2>
+  <div class="bhead"><h2 style="margin:0">순위표</h2><input type="search" id="q" placeholder="플레이어 검색" aria-label="플레이어 검색" autocomplete="off"></div>
   <div class="scroll"><table id="board"><thead><tr><th><button class="sort" data-k="name">플레이어</button></th><th><button class="sort" data-k="hands">핸드</button></th><th><button class="sort" data-k="net">손익</button></th><th><button class="sort" data-k="ev">All-in EV</button></th><th><button class="sort" data-k="luck">운 (손익−EV)</button></th><th><button class="sort" data-k="bb100">BB/100</button></th><th><button class="sort" data-k="evbb100">EV BB/100</button></th></tr></thead><tbody></tbody></table></div>
 </div></section>
 </main>
@@ -264,7 +265,9 @@ function renderPublic() {
   if (!list.find((o) => o.p === selPerson)) selPerson = list.length ? list[0].p : null;
   $('playerSel').innerHTML = list.map((o) => `<option value="${esc(o.p)}">${esc(o.name)}</option>`).join('');
   if (selPerson) $('playerSel').value = selPerson;
-  $('board').tBodies[0].innerHTML = list.map((o) => `<tr data-p="${esc(o.p)}" aria-selected="${o.p === selPerson}"><td>${esc(o.name)}</td><td>${o.hands.toLocaleString('ko-KR')}</td><td class="${cls(val(o, 'net'))}">${num(val(o, 'net'))}</td><td class="${cls(val(o, 'ev'))}">${num(val(o, 'ev'))}</td><td class="${cls(val(o, 'net') - val(o, 'ev'))}">${num(val(o, 'net') - val(o, 'ev'))}</td><td class="${cls(o.bb100)}">${num(o.bb100, 1)}</td><td class="${cls(o.evbb100)}">${num(o.evbb100, 1)}</td></tr>`).join('') || '<tr><td colspan="7" class="mut">관리자 화면에서 핸드 기록을 올리면 여기에 순위가 나와요.</td></tr>';
+  const qv = ($('q').value || '').trim().toLowerCase();
+  const shown = qv ? list.filter((o) => o.name.toLowerCase().includes(qv)) : list;
+  $('board').tBodies[0].innerHTML = shown.map((o) => `<tr data-p="${esc(o.p)}" aria-selected="${o.p === selPerson}"><td>${esc(o.name)}</td><td>${o.hands.toLocaleString('ko-KR')}</td><td class="${cls(val(o, 'net'))}">${num(val(o, 'net'))}</td><td class="${cls(val(o, 'ev'))}">${num(val(o, 'ev'))}</td><td class="${cls(val(o, 'net') - val(o, 'ev'))}">${num(val(o, 'net') - val(o, 'ev'))}</td><td class="${cls(o.bb100)}">${num(o.bb100, 1)}</td><td class="${cls(o.evbb100)}">${num(o.evbb100, 1)}</td></tr>`).join('') || `<tr><td colspan="7" class="mut">${qv && list.length ? '검색 결과가 없어요.' : '관리자 화면에서 핸드 기록을 올리면 여기에 순위가 나와요.'}</td></tr>`;
   document.querySelectorAll('#board .sort').forEach((b) => { if (b.dataset.k === sortK) b.setAttribute('aria-sort', sortDir === 'asc' ? 'ascending' : 'descending'); else b.removeAttribute('aria-sort'); });
   const o = list.find((x) => x.p === selPerson);
   $('chartTitle').textContent = o ? o.name + ' 누적 손익' : '플레이어 그래프';
@@ -389,6 +392,7 @@ $('dApply').addEventListener('click', () => { per.from = $('dFrom').value || nul
 $('uBB').addEventListener('click', () => { unit = 'bb'; $('uBB').setAttribute('aria-pressed', 'true'); $('uChip').setAttribute('aria-pressed', 'false'); renderPublic(); });
 $('uChip').addEventListener('click', () => { unit = 'chip'; $('uChip').setAttribute('aria-pressed', 'true'); $('uBB').setAttribute('aria-pressed', 'false'); renderPublic(); });
 $('playerSel').addEventListener('change', (e) => { selPerson = e.target.value; renderPublic(); });
+$('q').addEventListener('input', () => renderPublic());
 $('board').tHead.addEventListener('click', (e) => {
   const b = e.target.closest('button.sort'); if (!b) return;
   const k = b.dataset.k;
